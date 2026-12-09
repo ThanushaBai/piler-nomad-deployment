@@ -1,18 +1,17 @@
 job "piler-mariadb-test" {
   datacenters = ["dc1"]
-  type = "service"
+  type        = "service"
 
   group "mariadb" {
     network {
-      port "db" {
-        to = 3306
-      }
+      mode = "host"
     }
 
     service {
-      name = "piler-db"
-      port = "db"
+      name     = "piler-db"
+      port     = "db"
       provider = "consul"
+      address_mode = "host"
     }
 
     task "mariadb" {
@@ -20,13 +19,13 @@ job "piler-mariadb-test" {
 
       config {
         image = "mariadb:11"
-        ports = ["db"]
+        network_mode = "host"
       }
 
       env {
-        MYSQL_DATABASE         = "piler"
-        MYSQL_USER             = "piler"
-        MYSQL_PASSWORD         = "temporary-test-password-123"
+        MYSQL_DATABASE             = "piler"
+        MYSQL_USER                 = "piler"
+        MYSQL_PASSWORD             = "temporary-test-password-123"
         MYSQL_RANDOM_ROOT_PASSWORD = "yes"
       }
 

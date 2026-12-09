@@ -5,6 +5,7 @@ job "piler-memcached-test" {
   group "memcached" {
     network {
       port "memcached" {
+        static = 11211
         to = 11211
       }
     }
