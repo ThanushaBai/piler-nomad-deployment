@@ -5,12 +5,15 @@ job "piler-manticore-test" {
   group "manticore" {
     network {
       mode = "host"
+      port "sphinxql" {
+        static = 9306
+      }
     }
 
     service {
-      name     = "piler-manticore"
-      port     = "sphinxql"
-      provider = "consul"
+      name         = "piler-manticore"
+      port         = "sphinxql"
+      provider     = "consul"
       address_mode = "host"
     }
 
@@ -18,7 +21,7 @@ job "piler-manticore-test" {
       driver = "docker"
 
       config {
-        image = "manticoresearch/manticore:latest"
+        image        = "manticoresearch/manticore:latest"
         network_mode = "host"
       }
 
