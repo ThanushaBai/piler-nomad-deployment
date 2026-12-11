@@ -4,9 +4,13 @@ job "piler-manticore-test" {
 
   group "manticore" {
     network {
-      mode = "host"
       port "sphinxql" {
         static = 9306
+        to     = 9306
+      }
+      port "sphinxql_ro" {
+        static = 9307
+        to     = 9307
       }
     }
 
@@ -21,8 +25,20 @@ job "piler-manticore-test" {
       driver = "docker"
 
       config {
-        image        = "manticoresearch/manticore:latest"
-        network_mode = "host"
+        image = "manticoresearch/manticore:25.0.0"
+        ports = ["sphinxql", "sphinxql_ro"]
+        mounts = [
+          {
+            type     = "bind"
+            source   = "/etc/piler-config/manticore.conf"
+            target   = "/etc/manticoresearch/manticore.conf"
+          },
+          {
+            type   = "volume"
+            source = "piler_manticore"
+            target = "/var/lib/manticore"
+          }
+        ]
       }
 
       resources {
