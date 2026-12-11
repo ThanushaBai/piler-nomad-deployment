@@ -8,7 +8,9 @@ job "piler-stack" {
   group "mariadb" {
     network {
       mode = "host"
-      port "db" { static = 3306 }
+      port "db" {
+        static = 3306
+      }
     }
     service {
       name         = "piler-db"
@@ -25,10 +27,13 @@ job "piler-stack" {
       env {
         MYSQL_DATABASE             = "piler"
         MYSQL_USER                 = "piler"
-        MYSQL_PASSWORD             = "temporary-test-password-123" # Not upstream password
+        MYSQL_PASSWORD             = "temporary-test-password-123"
         MYSQL_RANDOM_ROOT_PASSWORD = "yes"
       }
-      resources { cpu = 500, memory = 512 }
+      resources {
+        cpu    = 500
+        memory = 512
+      }
     }
   }
 
@@ -38,8 +43,12 @@ job "piler-stack" {
   group "manticore" {
     network {
       mode = "host"
-      port "sphinxql" { static = 9306 }
-      port "mysql_ro" { static = 9307 }
+      port "sphinxql" {
+        static = 9306
+      }
+      port "mysql_ro" {
+        static = 9307
+      }
     }
     service {
       name         = "piler-manticore"
@@ -53,7 +62,10 @@ job "piler-stack" {
         image        = "manticoresearch/manticore:latest"
         network_mode = "host"
       }
-      resources { cpu = 500, memory = 512 }
+      resources {
+        cpu    = 500
+        memory = 512
+      }
     }
   }
 
@@ -63,7 +75,9 @@ job "piler-stack" {
   group "memcached" {
     network {
       mode = "host"
-      port "memcached" { static = 11211 }
+      port "memcached" {
+        static = 11211
+      }
     }
     service {
       name         = "piler-memcached"
@@ -77,7 +91,10 @@ job "piler-stack" {
         image        = "memcached:alpine"
         network_mode = "host"
       }
-      resources { cpu = 200, memory = 128 }
+      resources {
+        cpu    = 200
+        memory = 128
+      }
     }
   }
 
@@ -87,12 +104,13 @@ job "piler-stack" {
   group "piler" {
     network {
       mode = "host"
-      port "smtp" { static = 25 }
-      port "http" { static = 8080 }
+      port "smtp" {
+        static = 25
+      }
+      port "http" {
+        static = 8080
+      }
     }
-
-    # Wait for all three backends to be running before starting Piler
-    depends_on = ["mariadb", "manticore", "memcached"]
 
     service {
       name         = "piler-smtp"
@@ -115,7 +133,6 @@ job "piler-stack" {
         entrypoint   = ["/bin/sh", "/local/start-piler.sh"]
       }
 
-      # This template fixes the Nginx routing and SITE_URL permanently
       template {
         data = <<EOF
 #!/bin/sh
@@ -163,7 +180,10 @@ EOF
         PILER_HOSTNAME     = "piler.local"
         RT                 = "1"
       }
-      resources { cpu = 500, memory = 512 }
+      resources {
+        cpu    = 500
+        memory = 512
+      }
     }
   }
 }
