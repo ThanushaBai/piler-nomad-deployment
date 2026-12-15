@@ -8,27 +8,50 @@ job "piler-stack" {
   group "mariadb" {
     network {
       mode = "host"
-      port "db" {
-        static = 3306
-      }
+      port "db" { static = 3306 }
     }
+
+    volume "mariadb_data" {
+      type      = "host"
+      source    = "mariadb_data"
+      read_only = false
+    }
+
     service {
       name         = "piler-db"
       port         = "db"
       provider     = "consul"
       address_mode = "host"
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
     }
+
     task "mariadb" {
       driver = "docker"
       config {
         image        = "mariadb:11"
         network_mode = "host"
       }
+      volume_mount {
+        volume      = "mariadb_data"
+        destination = "/var/lib/mysql"
+        read_only   = false
+      }
       env {
         MYSQL_DATABASE             = "piler"
         MYSQL_USER                 = "piler"
-        MYSQL_PASSWORD             = "temporary-test-password-123"
         MYSQL_RANDOM_ROOT_PASSWORD = "yes"
+      }
+      template {
+        data = <<EOF
+MYSQL_PASSWORD={{ with nomadVar "nomad/jobs/piler-stack" }}{{ .MYSQL_PASSWORD }}{{ end }}
+EOF
+        destination = "local/env"
+        env         = true
+        change_mode = "noop"
       }
       resources {
         cpu    = 500
@@ -43,28 +66,46 @@ job "piler-stack" {
   group "manticore" {
     network {
       mode = "host"
-      port "sphinxql" {
-        static = 9306
-      }
-      port "mysql_ro" {
-        static = 9307
-      }
+      port "sphinxql" { static = 9306 }
+      port "mysql_ro" { static = 9307 }
     }
+
+    volume "manticore_data" {
+      type      = "host"
+      source    = "manticore_data"
+      read_only = false
+    }
+
     service {
       name         = "piler-manticore"
       port         = "sphinxql"
       provider     = "consul"
       address_mode = "host"
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
     }
+
     task "manticore" {
       driver = "docker"
       config {
-        image        = "manticoresearch/manticore:latest"
+        image        = "manticoresearch/manticore:25.0.0"
         network_mode = "host"
+        ulimit {
+          nofile = "65536:65536"
+          nproc  = "65536:65536"
+        }
+      }
+      volume_mount {
+        volume      = "manticore_data"
+        destination = "/var/lib/manticore"
+        read_only   = false
       }
       resources {
         cpu    = 500
-        memory = 512
+        memory = 768
       }
     }
   }
@@ -75,21 +116,29 @@ job "piler-stack" {
   group "memcached" {
     network {
       mode = "host"
-      port "memcached" {
-        static = 11211
-      }
+      port "memcached" { static = 11211 }
     }
+
     service {
       name         = "piler-memcached"
       port         = "memcached"
       provider     = "consul"
       address_mode = "host"
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
     }
+
     task "memcached" {
       driver = "docker"
       config {
         image        = "memcached:alpine"
         network_mode = "host"
+        ulimit {
+          nofile = "65536:65536"
+        }
       }
       resources {
         cpu    = 200
@@ -104,12 +153,31 @@ job "piler-stack" {
   group "piler" {
     network {
       mode = "host"
-      port "smtp" {
-        static = 25
-      }
-      port "http" {
-        static = 8080
-      }
+      port "smtp" { static = 25 }
+      port "http" { static = 8080 }
+    }
+
+    volume "piler_etc" {
+      type      = "host"
+      source    = "piler_etc"
+      read_only = false
+    }
+    volume "piler_store" {
+      type      = "host"
+      source    = "piler_store"
+      read_only = false
+    }
+
+    restart {
+      attempts = 10
+      interval = "10m"
+      delay    = "15s"
+      mode     = "delay"
+    }
+
+    update {
+      min_healthy_time = "20s"
+      healthy_deadline = "5m"
     }
 
     service {
@@ -117,72 +185,72 @@ job "piler-stack" {
       port         = "smtp"
       provider     = "consul"
       address_mode = "host"
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
     }
+
     service {
       name         = "piler-web"
       port         = "http"
       provider     = "consul"
       address_mode = "host"
+      check {
+        type     = "http"
+        path     = "/"
+        interval = "10s"
+        timeout  = "2s"
+      }
     }
 
     task "piler" {
       driver = "docker"
+
       config {
         image        = "sutoj/piler:1.4.9"
         network_mode = "host"
-        entrypoint   = ["/bin/sh", "/local/start-piler.sh"]
+        entrypoint   = ["/bin/sh", "/usr/local/bin/piler-wrapper.sh"]
+        mount {
+          type     = "bind"
+          source   = "/etc/piler-config/piler-wrapper.sh"
+          target   = "/usr/local/bin/piler-wrapper.sh"
+          readonly = true
+        }
       }
 
-      template {
-        data = <<EOF
-#!/bin/sh
-cat << 'NGINX' > /etc/piler/piler-nginx.conf
-server {
-    listen 8080 default_server;
-    server_name _;
-    root /var/piler/www;
-    index index.php;
-
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
-    }
-    location ~ \.php$ {
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
-        fastcgi_index index.php;
-        include fastcgi_params;
-    }
-    rewrite ^/search.php /index.php?route=search/search&type=simple last;
-    rewrite ^/search-helper.php /index.php?route=search/helper last;
-    rewrite ^/audit-helper.php /index.php?route=audit/helper last;
-    rewrite ^/message.php /index.php?route=message/view last;
-    rewrite ^/login.php /index.php?route=login/login last;
-    rewrite ^/logout.php /index.php?route=login/logout last;
-}
-NGINX
-/start.sh &
-sleep 5
-echo "\$config['SITE_URL'] = 'http://172.18.245.202:8080/';" >> /etc/piler/config-site.php
-pkill -USR2 php-fpm
-wait
-EOF
-        destination = "local/start-piler.sh"
-        perms       = "755"
+      volume_mount {
+        volume      = "piler_etc"
+        destination = "/etc/piler"
+      }
+      volume_mount {
+        volume      = "piler_store"
+        destination = "/var/piler/store"
       }
 
       env {
-        MYSQL_HOSTNAME     = "172.18.245.202"
-        MYSQL_DATABASE     = "piler"
-        MYSQL_USER         = "piler"
-        MYSQL_PASSWORD     = "temporary-test-password-123"
-        MANTICORE_HOSTNAME = "172.18.245.202"
-        MEMCACHED_HOSTNAME = "172.18.245.202"
-        PILER_HOSTNAME     = "piler.local"
-        RT                 = "1"
+        MYSQL_DATABASE = "piler"
+        MYSQL_USER     = "piler"
+        PILER_HOSTNAME = "piler.local"
+        RT             = "1"
       }
+
+      template {
+        env         = true
+        change_mode = "noop"
+        destination = "local/env"
+        data        = <<EOF
+MYSQL_HOSTNAME={{ range service "piler-db" }}{{ .Address }}{{ end }}
+MANTICORE_HOSTNAME={{ range service "piler-manticore" }}{{ .Address }}{{ end }}
+MEMCACHED_HOSTNAME={{ range service "piler-memcached" }}{{ .Address }}{{ end }}
+MYSQL_PASSWORD={{ with nomadVar "nomad/jobs/piler-stack" }}{{ .MYSQL_PASSWORD }}{{ end }}
+EOF
+      }
+
       resources {
-        cpu    = 500
-        memory = 512
+        cpu    = 1000
+        memory = 1024
       }
     }
   }
